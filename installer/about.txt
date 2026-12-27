@@ -1,0 +1,7 @@
+mpv 0.42 with its own look: https://github.com/entropy63/mpv-config
+
+mpv.exe is the unchanged official build of mpv 0.42.0, under the GNU GPL
+(LICENSE.GPL). Its source: https://github.com/mpv-player/mpv/tree/v0.42.0
+How it was built, with all its parts:
+https://github.com/mpv-player/mpv/actions/runs/41936479105
+Licences of the other parts are in the folder licenses.
