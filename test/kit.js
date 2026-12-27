@@ -1,0 +1,31 @@
+// node test/kit.js : the drawing kit on its own.
+const { Player, config, sleep, stopAll, suite, OUT } = require('./lib'), path = require('path'), fs = require('fs');
+(async () => {
+  const t = suite(), since = Date.now();
+  fs.mkdirSync(OUT, { recursive: true });
+  const dir = config('kit-config');
+  fs.rmSync(path.join(dir, 'scripts/home/main.lua'), { force: true });
+  const p = await Player.start(dir, ['--load-scripts=no', '--idle', '--force-window=yes', `--script=${path.join(__dirname, 'kit.lua')}`]);
+  p.script = 'kit';
+  const r = () => p.report('kit');
+  await p.send('script-message-to', 'kit', 'open'); await p.settled();
+  await p.picture('kit');
+  t.ok((await r()).cut.endsWith('…'), 'a long name is cut');
+  await p.click('one', 'kit'); t.same((await r()).clicks, ['one'], 'click');
+  await p.click('on', 'kit'); t.same((await r()).on, false, 'switch');
+  await p.click('field', 'kit'); await p.key('END');
+  for (const k of ['a', 'SPACE', 'س', 'BS', 'b']) await p.key(k);
+  t.same((await r()).text, 'رحلة trip' + 'a b', 'typing');
+  const draws = (await r()).draws;
+  await sleep(500); t.same((await r()).draws, draws, 'no drawing without a change');
+  await p.point('row1', 'kit'); await p.key('WHEEL_DOWN'); t.same((await r()).top, 70, 'wheel');
+  for (let i = 0; i < 8; i++) await p.key('DOWN');
+  await p.key('ENTER');
+  const now = await r();
+  t.ok(/^row\d+$/.test(now.clicks[1]) && now.top > 70, 'arrows scroll along: ' + now.clicks[1] + ' ' + now.top);
+  await p.send('script-message-to', 'kit', 'ask'); await p.settled(); await p.picture('kit-ask');
+  await p.key('ESC'); t.same((await r()).clicks.at(-1), 'no', 'Escape says no');
+  await p.key('ESC'); t.same((await r()).hits, [], 'closed');
+  t.ok(!/error|stack traceback/i.test(p.log), 'no errors: ' + p.log.slice(0, 800));
+  await p.stop(); t.end(since);
+})().catch(e => { console.error(e); process.exitCode = 1; }).finally(stopAll);

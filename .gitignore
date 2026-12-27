@@ -1,0 +1,7 @@
+config/watch_later/
+config/cache/
+config/saved/
+config/persistent_config.json
+*.log
+test/out/
+watch_later/

@@ -1,0 +1,55 @@
+# mpv, with its own look
+
+Settings, scripts and pages for [mpv](https://mpv.io) 0.42 on Windows. mpv itself is not in here.
+
+![Settings](pictures/settings.png)
+
+## What it adds
+
+- **Home** opens when mpv starts without a video: continue watching, history, and your folder with posters.
+- **Continue or start over**, when you open a video you had begun.
+- **A menu** on right click. Hold the right button to play faster.
+- **Subtitles:** search online, add a file, change the timing. All of it is there again the next time, and the timing goes on to the next episode of a series.
+- **Speed:** a small pop-up with a slider.
+- **Settings and Keys** as pages. Click a key to change it.
+- **Playback info**, and a card that starts the next video.
+
+## Install
+
+1. Get mpv 0.42 for Windows and unpack it.
+2. Download the zip from [Releases](../../releases).
+3. If there is a folder `portable_config` beside `mpv.exe`, keep a copy of it.
+4. Put the folder `portable_config` from the zip beside `mpv.exe`.
+
+In `C:\Program Files`, that folder needs write access for your user, or nothing can be remembered.
+
+## What goes online
+
+- **Posters:** the cleaned title of a folder goes to [TVmaze](https://www.tvmaze.com) (data under CC BY-SA), [AniList](https://anilist.co) or Wikipedia, only while the folder is on the screen. Settings has a switch that turns it off.
+- **Find subtitles** asks the sites you chose, only when you search. You need your own account or key for some of them.
+
+## Tests
+
+`node test/all.js`, or on a hidden desktop: `pwsh -File test/hidden.ps1 900 node test/all.js`. They expect mpv in `C:\Program Files\MPV`.
+
+## Made by others
+
+These parts belong to their makers and keep their own terms. The texts are in `licenses/`.
+
+| Part | From | Licence |
+| --- | --- | --- |
+| `modernz.lua` (changed) | [ModernZ](https://github.com/Samillion/ModernZ) | LGPL 2.1 |
+| `stats.lua` (changed), `autoload.lua` | [mpv](https://github.com/mpv-player/mpv) | LGPL 2.1 or later |
+| `thumbfast.lua` | [thumbfast](https://github.com/po5/thumbfast) | MPL 2.0 |
+| `playlistmanager.lua` | [mpv-playlistmanager](https://github.com/jonniek/mpv-playlistmanager) | Unlicense |
+| `cycle-commands.lua`, `cycle-profile.lua` | [CogentRedTester](https://github.com/CogentRedTester/mpv-scripts) | MIT |
+| `inputevent.lua` | [input-event](https://github.com/natural-harmonia-gropius/input-event) | MIT |
+| `persist-properties.lua` | [mpv-persist-properties](https://github.com/d87/mpv-persist-properties) | MIT |
+| `skip-intro.lua` | [skip-intro](https://github.com/rui-ddc/skip-intro) | MIT |
+| `misc.lua` | [stax76](https://github.com/stax76/mpv-scripts) | GPL 2.0 |
+| `copy-time.lua` | [mpv-copyTime](https://github.com/Arieleg/mpv-copyTime), adapted by Alex Rogers | GPL 3.0 |
+| `FSRCNNX` shader | [igv](https://github.com/igv/FSRCNN-TensorFlow) | GPL 3.0 |
+| `KrigBilateral`, `SSimDownscaler` shaders | Shiandow, igv | LGPL 3.0 or later |
+| `nnedi3` shaders | [bjin](https://github.com/bjin/mpv-prescalers) | LGPL 3.0 or later |
+| `fluent-system-icons.ttf` | [Microsoft](https://github.com/microsoft/fluentui-system-icons) | MIT |
+| `Material-Design-Iconic-Font.ttf` | [zavoloklom](https://github.com/zavoloklom/material-design-iconic-font) | SIL OFL 1.1 |
