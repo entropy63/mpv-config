@@ -16,10 +16,13 @@ Settings, scripts and pages for [mpv](https://mpv.io) 0.42 on Windows.
 
 ## Install
 
-1. Download `mpv-1.0.0-full-windows-x64.zip` from [Releases](../../releases). mpv is included.
-2. Unpack it where it can stay, for example in Documents. Not in Program Files: there it cannot remember your history and settings.
-3. Open `mpv.exe`. If Windows warns: More info, then Run anyway.
-4. To open videos with it from Explorer, run `mpv-register.bat`, then choose mpv in Windows under Default apps.
+1. Download `mpv-1.0.0-setup-windows-x64.exe` from [Releases](../../releases). mpv is included.
+2. Run it. If Windows warns: More info, then Run anyway. It needs no administrator rights.
+3. To open videos with it from Explorer, tick "Open videos with mpv", then choose mpv in Windows under Default apps.
+
+An update keeps your history and settings. The uninstaller asks before it deletes them.
+
+**Without installing:** unpack `mpv-1.0.0-full-windows-x64.zip` where it can stay, for example in Documents, and open `mpv.exe`. Not in Program Files: there it cannot remember your history and settings.
 
 **You have mpv 0.42 already?** Take `mpv-config-1.0.0.zip`. Keep a copy of your own `portable_config`, then put the one from the zip beside `mpv.exe`.
 
@@ -38,7 +41,7 @@ These parts belong to their makers and keep their own terms. The texts are in `l
 
 | Part | From | Licence |
 | --- | --- | --- |
-| `mpv.exe` in the full package, unchanged | [mpv 0.42.0](https://github.com/mpv-player/mpv/tree/v0.42.0), [how it was built](https://github.com/mpv-player/mpv/actions/runs/41936479105) | GPL |
+| `mpv.exe` in the installer and the full package, unchanged | [mpv 0.42.0](https://github.com/mpv-player/mpv/tree/v0.42.0), [how it was built](https://github.com/mpv-player/mpv/actions/runs/41936479105) | GPL |
 | `modernz.lua` (changed) | [ModernZ](https://github.com/Samillion/ModernZ) | LGPL 2.1 |
 | `stats.lua` (changed), `autoload.lua` | [mpv](https://github.com/mpv-player/mpv) | LGPL 2.1 or later |
 | `thumbfast.lua` | [thumbfast](https://github.com/po5/thumbfast) | MPL 2.0 |
