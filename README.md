@@ -1,6 +1,6 @@
 # mpv, with its own look
 
-Settings, scripts and pages for [mpv](https://mpv.io) 0.42 on Windows. mpv itself is not in here.
+Settings, scripts and pages for [mpv](https://mpv.io) 0.42 on Windows.
 
 ![Settings](pictures/settings.png)
 
@@ -16,12 +16,12 @@ Settings, scripts and pages for [mpv](https://mpv.io) 0.42 on Windows. mpv itsel
 
 ## Install
 
-1. Get mpv 0.42 for Windows and unpack it.
-2. Download the zip from [Releases](../../releases).
-3. If there is a folder `portable_config` beside `mpv.exe`, keep a copy of it.
-4. Put the folder `portable_config` from the zip beside `mpv.exe`.
+1. Download `mpv-1.0.0-full-windows-x64.zip` from [Releases](../../releases). mpv is included.
+2. Unpack it where it can stay, for example in Documents. Not in Program Files: there it cannot remember your history and settings.
+3. Open `mpv.exe`. If Windows warns: More info, then Run anyway.
+4. To open videos with it from Explorer, run `mpv-register.bat`, then choose mpv in Windows under Default apps.
 
-In `C:\Program Files`, that folder needs write access for your user, or nothing can be remembered.
+**You have mpv 0.42 already?** Take `mpv-config-1.0.0.zip`. Keep a copy of your own `portable_config`, then put the one from the zip beside `mpv.exe`.
 
 ## What goes online
 
@@ -38,6 +38,7 @@ These parts belong to their makers and keep their own terms. The texts are in `l
 
 | Part | From | Licence |
 | --- | --- | --- |
+| `mpv.exe` in the full package, unchanged | [mpv 0.42.0](https://github.com/mpv-player/mpv/tree/v0.42.0), [how it was built](https://github.com/mpv-player/mpv/actions/runs/41936479105) | GPL |
 | `modernz.lua` (changed) | [ModernZ](https://github.com/Samillion/ModernZ) | LGPL 2.1 |
 | `stats.lua` (changed), `autoload.lua` | [mpv](https://github.com/mpv-player/mpv) | LGPL 2.1 or later |
 | `thumbfast.lua` | [thumbfast](https://github.com/po5/thumbfast) | MPL 2.0 |
