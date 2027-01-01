@@ -13,6 +13,7 @@ local panel, timer
 local left, name, go
 local folder        -- id of the entry that was opened by itself (autoload.lua's come around it), or with its whole folder
 local cancelled     -- the owner does not want the next one after this video
+next_video.instead = function() end -- main.lua: another video takes the place of this one
 next_video.covered = function() return false end -- main.lua: a page or the menu is open
 
 local stop = mp.get_property("keep-open") == "yes"
@@ -56,7 +57,7 @@ local function following()
     local dir, me = files.parent(path), files.name(path)
     local found
     for _, f in ipairs(dir and files.list(dir) or {}) do
-        if found and not f.dir then return f.name, function() ask.sure(f.path); mp.commandv("loadfile", f.path, "replace") end end
+        if found and not f.dir then return f.name, function() ask.sure(f.path); next_video.instead(); mp.commandv("loadfile", f.path, "replace") end end
         found = found or f.name:lower() == me:lower() and not f.dir
     end
 end

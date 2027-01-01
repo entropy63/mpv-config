@@ -2,37 +2,43 @@
 local settings = require "settings"
 local languages = require "languages"
 local keys = require "keys"
+local popups = require "popup"
+local folders = require "folders"
+local popup, open_popup = popups.list, popups.open
 
 local GREY = "a3a4ab"
 
--- A list that opens under a button. items: { label, tick or number, fn }
-local function popup(p, right, y, title, items, at_id)
-    local w, h = 260, math.min(#items * 36 + 16 + (title and 30 or 0), p.h - 32, 420)
-    y = math.max(16, math.min(y, p.h - h - 16))
-    local x = math.max(16, right - w)
-    p:cover(x, y, w, h, true)
-    p:hit("popup:away", 0, 0, p.w, p.h, { skip = true, click = function() p.popup = nil; p:to(at_id) end })
-    p:hit("popup:in", x, y, w, h, { skip = true })
-    p:box(x, y, w, h, { fill = "161618", r = 10, line = "34343a" })
-    local top = y + 8
-    if title then p:text(x + 18, y + 22, title, { size = 13, color = GREY, w = w - 30 }); top = top + 30 end
-    p:scroll("popup", x + 7, top, w - 14 - 8, y + h - 8 - top, #items * 36, function(ty)
-        for i, it in ipairs(items) do
-            local ry = ty + (i - 1) * 36
-            p:row("popup:" .. i, x + 7, ry, w - 22, 35, it.fn, { r = 6 })
-            if it.mark == true then p:icon("tick", x + 15, ry + 9, 17)
-            elseif it.mark then p:text(x + 24, ry + 17.5, it.mark, { weight = 600, align = "c", color = "ff5a5a" }) end
-            p:text(x + 42, ry + 17.5, it.label, { w = w - 70 })
+-- The chosen folders in their order, each with Up, Down and Remove.
+local function folder_list(p, right, pages)
+    local list = settings.get("folders")
+    local tall = 54
+    local w = math.min(620, p.w - 32)
+    local h = math.min(#list * tall + 122, p.h - 32)
+    local x, y = math.max(16, right - w), math.max(16, math.min(p.popup_y, p.h - h - 16))
+    popups.ground(p, x, y, w, h, "settings:folder2")
+    p:text(x + 18, y + 24, "Shown on Home, in this order", { size = 13, color = GREY, w = w - 36 })
+    local function done(fine, id) pages.kept(fine); p.hot = id end
+    p:scroll("popup", x + 10, y + 42, w - 28, h - 42 - 80, #list * tall, function(ty)
+        for i, f in ipairs(list) do
+            local ry = ty + (i - 1) * tall
+            local at = x + w - 18
+            at = at - p:button("popup:remove" .. i, at, ry + 10, "Remove", function()
+                pages.remove_folder(f)
+                p.hot = "popup:add"
+            end, { right = true }) - 8
+            if #list > 1 then
+                -- The button stays under the hand: with the folder, or at the end the other one.
+                if i < #list then at = at - p:button("popup:down" .. i, at, ry + 10, "Down", function() done(settings.move_folder(f, 1), p.by_mouse and p.hot or i + 1 < #list and "popup:down" .. i + 1 or "popup:up" .. i + 1) end, { right = true }) - 8 end
+                if i > 1 then at = at - p:button("popup:up" .. i, at, ry + 10, "Up", function() done(settings.move_folder(f, -1), p.by_mouse and p.hot or i > 2 and "popup:up" .. i - 1 or "popup:down" .. i - 1) end, { right = true }) - 8 end
+            end
+            p:text(x + 18, ry + 18, folders.name(f), { weight = 600, w = at - x - 26, auto = false })
+            p:text(x + 18, ry + 37, f, { size = 13, color = GREY, w = at - x - 26 })
         end
     end)
-end
-
-local function open_popup(p, fn)
-    local from = p:find(p.hot)
-    p.popup, p.popup_y = fn, from and from.y + from.h + 6 or 100
-    p.tops.popup = 0
-    if not p.by_mouse then p.hot = "popup:1" end
-    p:redraw()
+    local by = y + h - 72
+    local bw = p:button("popup:add", x + 16, by, "Add a folder", pages.add_folder)
+    if #list == 1 then p:button("popup:other", x + 16 + bw + 10, by, "Choose another folder", pages.choose_folder) end
+    p:text(x + 18, y + h - 20, "Remove only takes a folder off Home. Nothing is deleted.", { size = 13, color = GREY, w = w - 36 })
 end
 
 return function(p, x, w, pages)
@@ -112,12 +118,13 @@ return function(p, x, w, pages)
         end
     end
 
-    local dir = settings.get("folder")
+    local dir, chosen, names = settings.get("folder"), settings.get("folders"), {}
+    for i, f in ipairs(chosen) do names[i] = folders.name(f) end
     row("Sound language", "The first one that a video has is used", language("settings:sound", "sound", "Click them in the order you want"))
     row("Subtitle language", nil, language("settings:subs", "subs", "Click them in the order you want"))
-    row("My folder", "Shown on Home", values("settings:folder", dir and { dir, "Change" } or { "Choose a folder" },
-        dir and { function() pages.go("folder") end, pages.choose_folder } or pages.choose_folder))
-    row("Posters for folders", "Asks TVmaze, AniList and Wikipedia for the name of the folder", switch("settings:posters", "posters"))
+    row("My folders", "Shown on Home", values("settings:folder", dir and { #chosen > 1 and table.concat(names, ", ") or dir, "Change" } or { "Choose a folder" },
+        dir and { function() pages.go("folder") end, function() open_popup(p, function(p) folder_list(p, x + w, pages) end, "popup:add") end } or pages.choose_folder))
+    row("Posters for folders", "Asks TVmaze, AniList and Wikipedia for the title", switch("settings:posters", "posters"))
     row("Go on where I stopped", "Also remembers the volume", switch("settings:resume", "resume"))
     row("Play the next video in the folder", "A card counts down 10 seconds first", switch("settings:next", "next"))
     local skip = keys.label("opening")
@@ -128,6 +135,7 @@ return function(p, x, w, pages)
         if not mp.commandv("script-message-to", "subtitles", "open-sites") then p:note("The subtitle search is not installed yet.") end
     end))
     row("Let the graphics card decode", "Uses less processor", switch("settings:hwdec", "hwdec"))
+    row("Sort Home into TV shows and Movies", "By their names. A right click puts a wrong one right", switch("settings:sorted", "sorted"))
 
     local tall = 58
     p:scroll("settings", x, 69, w, p.h - 69 - 8, #rows * tall, function(y)

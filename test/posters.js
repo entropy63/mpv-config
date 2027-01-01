@@ -1,4 +1,4 @@
-// node test/posters.js [cards] [trouble] [odd] [choose] : posters for folders in a real mpv, with made-up services on this PC.
+// node test/posters.js [cards] [trouble] [odd] [choose] [seasons] [private] : posters for folders in a real mpv, with made-up services on this PC.
 const { Player, make, idle, page, text, clip, sleep, stopAll, suite, plays, OUT, EXE, patch } = require('./lib');
 const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), fake = require('./fake-posters');
 const t = suite(), since = Date.now(), given = process.argv.slice(2), part = n => !given.length || given.includes(n);
@@ -16,14 +16,24 @@ const conf = (name, more = {}) => {
   fs.writeFileSync(path.join(c.dir, 'script-opts/home.conf'), `poster_server=127.0.0.1:${fake.port}\n`);
   // The pauses between questions, shorter.
   patch(c.dir, 'scripts/home/sites.lua', 'pause = 3 }', 'pause = 0.1 }'); patch(c.dir, 'scripts/home/sites.lua', 'pause = 0.6 }', 'pause = 0.1 }'); patch(c.dir, 'scripts/home/sites.lua', 'pause = 1 }', 'pause = 0.1 }');
+  // Says how many questions are on their way or about to go out: user-data/posters-open.
+  patch(c.dir, 'scripts/home/posters.lua', '\nreturn posters\n', `
+mp.register_script_message("posters-open", function()
+    local n = busy and 1 or 0
+    for _, job in ipairs(queue) do if free_at(job) <= 0.2 then n = n + 1 end end
+    mp.set_property_number("user-data/posters-open", n)
+end)
+return posters
+`);
   c.write('settings.json', { folder: V, ...more });
   c.index = () => { try { return c.read('posters/index.json'); } catch { return { folders: {}, asked: {}, files: {} }; } };
   c.pics = () => { try { return fs.readdirSync(c.file('posters')).filter(f => f.endsWith('.raw')).length; } catch { return 0; } };
   return c;
 };
 const asked = site => fake.log.filter(l => l.site === site).length, all = () => fake.log.length;
-// Until nothing was asked for a while.
-const quiet = async (p, ms = 700) => { for (let n = -1, at = 0; ;) { if (all() !== n) { n = all(); at = Date.now(); } if (Date.now() - at > ms) return; await sleep(30); await p.report(); } };
+const open = async p => { await p.set('user-data/posters-open', -1); await p.send('script-message-to', 'home', 'posters-open'); return p.until(async () => { const n = await p.get('user-data/posters-open'); return n >= 0 && String(n); }, 'how many questions are open'); };
+// Until nothing was asked for a while, and nothing is on its way: on a slow PC a question takes longer to get here than that while.
+const quiet = async (p, ms = 700) => { for (let n = -1, at = 0, end = Date.now() + 30000; ;) { await p.report(); if (all() !== n || await open(p) !== '0' && Date.now() < end) { n = all(); at = Date.now(); } if (Date.now() - at > ms) return; await sleep(30); } };
 const clean = (p, what) => t.same(p.log.split('\n').filter(l => /\[home\]|traceback/.test(l) && !/is damaged/.test(l)).slice(0, 3), [], what + ': no errors');
 const cards = r => r.hits.filter(h => /^home:in/.test(h.id)).map(h => [h.id, Math.round(h.x), Math.round(h.y), Math.round(h.w)]);
 const fresh = () => { fake.log.length = 0; fake.mode = {}; fake.slow = 0; };
@@ -90,8 +100,16 @@ const SIZE = 288 * 432 * 4;
     await p.send('mouse', 2000, 1000); let most = 0;
     for (let i = 0; i < 36; i++) {
       await p.until(async () => { const r = await p.report(); return !/Folder\n/.test(r.text); }, 'counting');
-      const r = await p.report(), h = await p.get('osd-height'), pic = x => x.h - 46 * r.s, visible = r.hits.filter(x => /^folder:in/.test(x.id) && x.y + pic(x) > 68 * r.s + 1 && x.y < h - 14 * r.s - 1).length;
-      if (visible !== r.pictures) { t.same(r.pictures, visible, `every card has its picture, ${i} turns of the wheel down`); break; }
+      let visible, shown;
+      // The window and its pages may still be getting their size, the cards their pictures.
+      for (const end = Date.now() + 8000; ;) {
+        const r = await p.report(), h = await p.get('osd-height'), pic = x => x.h - 46 * r.s; shown = r.pictures;
+        visible = r.hits.filter(x => /^folder:in/.test(x.id) && x.y + pic(x) > 68 * r.s + 1 && x.y < h - 14 * r.s - 1).length;
+        if (visible === shown && visible > 0 || Date.now() > end) break;
+        if (process.env.TEST_TELL) console.log(`  for a moment, turn ${i}: ${shown} of ${visible}, page ${r.w} x ${r.h} at ${r.s}, window ${h}`);
+        await sleep(50);
+      }
+      if (visible !== shown) { t.same(shown, visible, `every card has its picture, ${i} turns of the wheel down`); break; }
       most = Math.max(most, visible); await p.key('WHEEL_DOWN');
     }
     t.ok(most > 40 && most <= 63, 'at most 63 pictures at once: ' + most);
@@ -198,6 +216,62 @@ const SIZE = 288 * 432 * 4;
     await p.point('home:in2'); await p.key('MBTN_RIGHT'); await shown(/Series, 2019/); await p.key('ESC'); t.same((await p.report()).page, 'home', 'Escape changes nothing'); t.same(own().length, 1, 'nor the choice');
     await p.point('home:in2'); await p.key('MBTN_RIGHT'); await shown(/Series, 2019/); await quiet(p); fresh(); await p.click('poster:again'); await p.until(() => asked('tvmaze') >= 1 && asked('pic') >= 1, 'asking again', 8000); t.ok(true, 'asks again');
     clean(p, 'choosing'); await p.stop();
+  });
+  if (part('seasons')) await t.guard('seasons', async () => {
+    fresh(); const S = path.join(V, 'private-person'), c = conf('posters-seasons'), at = (...n) => path.join(S, ...n), eps = (dir, name = '') => { for (let i = 1; i <= 2; i++) clip(at(dir, `${name}S01E0${i}.mkv`), { hue: 120 }); };
+    for (let i = 1; i <= 3; i++) eps('Breaking Bad/Season ' + i, 'Breaking Bad '); for (const n of [1, 2]) eps('Mixed/general/Dark S0' + n); for (const n of [1, 2]) eps('Mixed/Game of Thrones/Season ' + n); eps('Mixed/Some person', 'Other '); eps('Mixed/Season 1');
+    c.write('settings.json', { folder: at('Breaking Bad'), folders: [at('Breaking Bad'), at('Mixed')] });
+    let p = await idle(c.dir); await page(p, 'folder'); await p.until(async () => /3 seasons · 6 videos/.test(await text(p)), 'the seasons below the card'); await p.until(() => c.pics() === 1, 'the poster of the chosen folder', 15000); await quiet(p); await p.picture('posters-chosen');
+    t.same(fake.log.filter(l => l.site === 'pic').map(l => l.path), ['/pic/tv-Breaking-Bad-2008'], 'a chosen series folder has its poster, a mixed one none');
+    await p.click('folder:top1'); await p.until(() => c.pics() === 3, 'the posters of the seasons', 9000); await quiet(p); await p.picture('posters-seasons');
+    t.same(fake.log.filter(l => l.site === 'pic').map(l => l.path).sort(), ['/pic/tv-Breaking-Bad-2008', '/pic/tv-Breaking-Bad-2008-s1', '/pic/tv-Breaking-Bad-2008-s2'], 'each season its own; the third, which has none there, that of the series');
+    await p.key('ESC'); await p.click('folder:top2'); await p.until(async () => (await text(p)).split('2 seasons · 4 videos').length >= 3, 'the seasons of both'); await p.until(() => c.pics() === 5, 'two more posters', 15000); await quiet(p); await p.picture('posters-general');
+    t.ok(fake.log.some(l => l.path === '/pic/tv-Dark-2017') && fake.log.some(l => l.path === '/pic/tv-Game-of-Thrones-2011'), 'a general name: the title of its seasons');
+    t.ok(!fake.log.some(l => /private|general|Mixed|posters-in|Users|\.mkv/i.test(decodeURIComponent(l.path) + l.body)), 'no general name, nothing above a chosen folder');
+    // The right-click page of a chosen folder that is no title: only after Enter.
+    await p.key('ESC'); fresh(); await p.point('folder:top2'); await p.key('MBTN_RIGHT'); await p.click('popup:1'); await p.until(async () => /nothing was asked/.test(await text(p)), 'the page'); await quiet(p); t.same(all(), 0, 'Mixed is not asked by itself');
+    clean(p, 'seasons'); await p.stop();
+    // A chosen folder named after a person, with the season of a series in it.
+    fresh(); for (const n of [1, 2]) eps('Somebody/Season ' + n, 'Sherlock '); c.write('settings.json', { folder: at('Somebody'), folders: [at('Somebody'), at('Mixed')] });
+    p = await idle(c.dir); await page(p, 'folder'); await p.click('folder:top1'); await p.until(() => fake.log.some(l => /Sherlock/.test(decodeURIComponent(l.path))), 'the title of the videos', 15000); await quiet(p);
+    await p.point('folder:in1'); await p.key('MBTN_RIGHT'); await p.until(async () => /2010/.test(await text(p)), 'the suggestions'); await quiet(p);
+    t.ok(!fake.log.some(l => /somebody/i.test(decodeURIComponent(l.path) + l.body)), 'the name of the chosen folder is never sent, on the right-click page neither'); await p.stop();
+  });
+  // What is sent, and what never: a chosen folder's name that nothing in it bears out, and a name beside videos of another title.
+  if (part('private')) await t.guard('private', async () => {
+    fresh(); const S = path.join(V, 'own'), c = conf('posters-private'), at = (...n) => path.join(S, ...n), eps = (dir, name = '') => { for (let i = 1; i <= 2; i++) clip(at(dir, `${name}S01E0${i}.mkv`), { hue: 120 }); };
+    for (const n of [1, 2]) { eps('Some Person/Dark S0' + n); eps('Breaking Bad/Season ' + n); clip(at('Persontwo/Season ' + n, 'a.mkv')); clip(at('Persontwo/Season ' + n, 'b.mkv')); } clip(at('Personone 2019/a.mkv')); clip(at('Personone 2019/Birthday 2019.mkv'));
+    eps('Mixed/Another Person', 'Sherlock '); eps('Mixed/Another Person 2/Season 1', 'Chernobyl '); clip(at('Mixed/A Person/Birthday.mkv')); eps('Mixed/Another Person 3/Season 1'); eps('Mixed/Another Person 3/Season 2', 'Friends '); eps('Mixed/Another Person 4/Series/Season 1'); eps('Mixed/Another Person 4/Series/Season 2', 'Friends ');
+    const list = ['Some Person', 'Breaking Bad', 'Persontwo', 'Personone 2019', 'Mixed'].map(n => at(n)); c.write('settings.json', { folder: list[0], folders: list });
+    const sent = () => [...new Set(fake.log.filter(l => l.site !== 'pic').map(l => l.site === 'anilist' ? JSON.parse(l.body).variables.s : new URL('http://x' + l.path.replace(/#/g, '')).searchParams.get('q') || new URL('http://x' + l.path).searchParams.get('gsrsearch') || ''))].map(s => s.replace(/ film$/, '')).filter((s, i, a) => a.indexOf(s) === i).filter(Boolean).sort();
+    const private_ = () => fake.log.filter(l => /Person|Birthday|Mixed|Breaking/i.test(decodeURIComponent(l.path) + l.body)).map(l => l.path);
+    const looked = async p => { await p.until(async () => !/Folder\n/.test(await text(p)), 'the folders'); await quiet(p, 900); };
+    const has = async (p, id) => (await p.report()).hits.some(h => h.id === id);
+    let p = await idle(c.dir); await looked(p); await page(p, 'folder'); await looked(p); t.same([sent(), private_()], [['Dark'], []], 'the chosen folders side by side: only the title of the seasons');
+    for (let i = 1; i <= 5; i++) { await p.click('folder:top' + i); await looked(p); await p.click('folder:in1'); await looked(p); if ((await p.report()).open !== 'page') { await p.key('h'); await p.until(async () => (await p.report()).open === 'page', 'back'); } else await p.key('ESC'); await p.key('ESC'); await p.until(async () => (await p.report()).hits.some(h => h.id === 'folder:top1'), 'all of them'); }
+    t.same([sent(), private_()], [['Chernobyl', 'Dark', 'Friends', 'Sherlock'], []], 'in each of them, and the cards of their seasons');
+    await p.click('folder:top5'); await p.click('folder:in4'); await looked(p); t.same([sent(), private_(), await has(p, 'folder:in2')], [['Chernobyl', 'Dark', 'Friends', 'Sherlock'], [], true], 'a season that says nothing beside one that does'); await p.key('ESC'); await p.key('ESC');
+    const deep = async () => { await p.click('folder:top5'); await looked(p); await p.click('folder:in5'); await looked(p); await p.click('folder:in1'); await looked(p); };
+    await deep(); t.same([sent(), private_(), await has(p, 'folder:in2')], [['Chernobyl', 'Dark', 'Friends', 'Sherlock'], [], true], 'nor through a folder called Series'); for (let i = 0; i < 3; i++) await p.key('ESC');
+    // The right-click page, and asking again.
+    const choose = async (id, item) => { await p.point(id); await p.key('MBTN_RIGHT'); if (item) await p.click('popup:1'); await p.until(async () => (await p.report()).page === 'poster', 'the page'); await quiet(p); };
+    fresh(); await choose('folder:top1', true); t.same([sent(), private_()], [['Dark'], []], 'the right-click page of it'); await p.click('poster:again'); await looked(p); t.same([sent(), private_()], [['Dark'], []], 'asked again');
+    fresh(); for (const i of [2, 3, 4, 5]) { await choose('folder:top' + i, true); t.ok(/nothing was asked/.test(await text(p)), 'nothing by itself: ' + i); await p.click('poster:again'); await looked(p); }
+    await p.click('folder:top3'); await choose('folder:in1'); t.ok(/Persontwo/.test(await text(p)), 'a season: the name stands in the field'); await p.key('ESC'); await p.key('ESC'); t.same(fake.log.map(l => l.path), [], 'not a word was sent');
+    await p.click('folder:top5'); await looked(p); fresh(); for (const i of [1, 2, 3]) { await choose('folder:in' + i); await p.click('poster:again'); await looked(p); } t.same([sent(), private_()], [['Chernobyl', 'Sherlock'], []], 'folders in a chosen one');
+    for (let i = 0; i < 3 && !await has(p, 'folder:top5'); i++) await p.key('ESC'); await deep(); fresh(); await choose('folder:in1'); await p.click('poster:again'); await looked(p); t.same([sent(), private_()], [['Friends'], []], 'a season in Series: its right-click page, and asked again'); clean(p, 'private'); await p.stop();
+    // Retries: no answer an hour ago, then a site that says wait.
+    const kept = c.index(), old = JSON.parse(JSON.stringify(kept)); old.folders = {}; for (const a of Object.values(old.asked)) { a.state = 'fail'; a.time -= 7200; delete a.url; delete a.id; } c.write('posters/index.json', old);
+    fresh(); fake.mode = { tvmaze: '429' }; p = await idle(c.dir); await page(p, 'folder'); await p.until(() => asked('tvmaze') > 0, 'the first question'); fake.mode = {}; await p.until(() => asked('tvmaze') > 1, 'the same again', 20000);
+    await deep(); t.same([sent(), private_()], [['Chernobyl', 'Dark', 'Friends', 'Sherlock'], []], 'retries send the same titles and no more'); clean(p, 'retries'); await p.stop(); c.write('posters/index.json', kept);
+    // The poster is there already, and nothing else is known of the folder.
+    fresh(); p = await idle(c.dir); await page(p, 'folder'); await looked(p); t.same(fake.log.map(l => l.path), [], 'another start: nothing'); await choose('folder:top1', true); t.same([sent(), private_()], [['Dark'], []], 'its right-click page then');
+    await p.key('ESC'); await p.click('folder:top5'); await looked(p); await choose('folder:in2'); t.same([sent(), private_()], [['Dark', 'Sherlock'], []], 'and of one inside');
+    // The owner says it: Enter, and a click on the right one.
+    await p.key('ESC'); await p.key('ESC'); fresh(); await choose('folder:top2', true); t.ok(/Breaking Bad/.test(await text(p)) && !fake.log.length, 'the title stands in the field, not asked yet'); await p.picture('private-confirm');
+    await p.key('ENTER'); await p.until(async () => /Series, 2008, TVmaze/.test(await text(p)), 'the suggestions'); await quiet(p); await p.picture('private-found'); await p.click('poster:in1'); await p.until(async () => (await p.report()).page === 'folder', 'back');
+    await t.soon(async () => Object.values(c.index().folders).filter(f => f.own).map(f => f.url.split('/pic/')[1]), ['tv-Breaking-Bad-2008'], 'the owner may confirm it'); await looked(p); await p.picture('private-chosen');
+    await choose('folder:top4', true); for (let i = 0; i < 20; i++) await p.key('BS'); for (const k of 'dune') await p.key(k); fresh(); await p.key('ENTER'); await p.until(() => sent().length > 0, 'the search'); await quiet(p); t.same(sent().map(s => s.toLowerCase()).filter(s => !/dune/.test(s)), [], 'or type another one'); clean(p, 'private again'); await p.stop();
   });
   fake.stop(); fs.rmSync(V, { recursive: true, force: true });
   t.end(since);

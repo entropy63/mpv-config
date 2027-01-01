@@ -201,7 +201,12 @@ async function rival(p) {
 // Windows takes the old file away a moment before the new one stands in its place.
 function read_json(file) {
   for (let i = 0; i < 50 && !fs.existsSync(file); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+  // Another program (a virus scanner) may hold the new one for a moment.
+  for (let i = 0; ; i++) {
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (e) { if (e.code !== 'EBUSY' || i >= 100) throw e; }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
 }
 function written_at(file) {
   for (let i = 0; i < 50; i++) { const s = fs.statSync(file, { throwIfNoEntry: false }); if (s) return s.mtimeMs; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); }

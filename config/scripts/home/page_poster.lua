@@ -1,6 +1,7 @@
 -- Another poster for a folder: up to six suggestions, a search of one's own, no poster, or asking again.
 local ui = require "ui"
 local posters = require "posters"
+local inside = require "inside"
 
 local GREY = "a3a4ab"
 local page = {}
@@ -20,11 +21,12 @@ function page.open(pages, f)
     local p = pages.panel
     before = { name = pages.name, place = pages.place(), tops = { home = p.tops.home, folder = p.tops.folder }, hot = p.hot }
     page.from = pages.name
-    folder, field = f, ui.text(posters.title(f.path))
+    local title, known = posters.title(f.path, inside.of(f.path, function() end))
+    folder, field = f, ui.text(title)
     pages.go("poster", before.place)
     p.tops.poster, p.hot = 0, "poster:search"
     found, asking, failed = nil, false, false
-    if posters.is_title(f.path) then search(p) end
+    if known then search(p) end
 end
 
 function page.back(pages)
@@ -59,7 +61,8 @@ function page.draw(p, x, w, pages)
         posters.searching()
         return p:text(x, 158, "Asking TVmaze, AniList and Wikipedia…", { color = GREY, w = w })
     end
-    if not found then return p:text(x, 158, "This looks like a folder of your own, so nothing was asked. Type a name to search for.", { color = GREY, w = w }) end
+    if not found then return p:text(x, 158, field.value:find("%S") and "This may be a name of your own, so nothing was asked. Enter searches for it, or type another one."
+        or "Nothing was asked for this folder. Type a name to search for.", { color = GREY, w = w }) end
     local items = {}
     for _, c in ipairs(found) do
         local _, never = posters.file(c.url)

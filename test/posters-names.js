@@ -19,6 +19,7 @@ const t = suite(), since = Date.now();
     const asked = fake.log.filter(l => l.site === 'tvmaze' && /search.*Breaking Bad$/i.test(l.path)).length;
     t.same(asked, 1, 'Breaking Bad is asked once');
     t.ok(!fake.log.some(l => /somebody|Videos|\.mkv|1080p|GRP|SubGroup/i.test(l.path + l.body)), 'only titles go out');
+    t.ok(!fake.log.some(l => /Person|شخص|أفلام|birthday|party|school/i.test(l.path + l.body)), "no person's name");
     t.same(p.log.split('\n').filter(l => /drive\]|traceback/.test(l)).slice(0, 5), [], 'no errors');
   });
   fake.stop(); t.end(since);

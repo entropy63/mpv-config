@@ -10,8 +10,11 @@ Kept in saved/posters: raw BGRA pictures, at most 300, and index.json:
 local utils = require "mp.utils"
 local store = require "store"
 local settings = require "settings"
+local files = require "files"
+local drives = require "drives"
 local pictures = require "pictures"
 local shrink = require "shrink"
+local inside = require "inside"
 package.path = package.path .. ";" .. mp.command_native({ "expand-path", "~~/scripts/subtitles/?.lua" }) -- last: ours come first
 local net = require "net"
 local name = require "name"
@@ -341,10 +344,24 @@ local function folder_key(path)
     return paths[path]
 end
 
+-- The names of a chosen folder's subfolders: whether "Season 1" in it is one of its seasons.
+local above = {}
+function posters.above(top)
+    if above[top] then return above[top] end
+    local names = {}
+    if drives.state(top) ~= "yes" then return names end
+    for _, e in ipairs(files.list(top) or {}) do if e.dir then names[#names + 1] = e.name end end
+    above[top] = names
+    return names
+end
+
+-- What lies in the folder above a season. Its own card has looked into it already; if not, there is news in a moment.
+function posters.around(dir) return inside.of(dir, function() tell() end) end
+
 local function query(path, all, length, pending)
     local known = queries[path]
-    if not known or known.all ~= all or known.length ~= length or known.pending ~= pending then
-        known = { all = all, length = length, pending = pending, q = title.of(path, settings.get("folder") or "", all, length, pending) }
+    if not known or known.q == "wait" or known.all ~= all or known.length ~= length or known.pending ~= pending then
+        known = { all = all, length = length, pending = pending, q = title.of(path, settings.top(path) or "", all, length, pending, posters.above, posters.around) }
         if type(known.q) == "table" then known.q.count, known.key = all.videos, key_of(known.q) end
         queries[path] = known
     end
@@ -390,7 +407,7 @@ function posters.work(done)
 end
 
 function posters.stop()
-    queue, queries = {}, {}
+    queue, queries, above = {}, {}, {}
     if timer then timer:kill(); timer = nil end
     local stop = cancel
     busy, cancel = nil, nil
@@ -402,16 +419,14 @@ end
 
 function posters.on() return settings.get("posters") end
 
--- Is it one that is asked without the owner's word? "Family" and "Movies" are not.
-function posters.is_title(path)
-    load()
-    local known = queries[path]
-    return known ~= nil and type(known.q) == "table" or (index.folders[folder_key(path)] or {}).asked ~= nil
-end
-
--- What stands in the search field first.
-function posters.title(path)
-    return title.text(path, settings.get("folder") or "")
+-- What stands in the search field first, and whether it may be asked without the owner's word: "Family" and "Movies" may not, nor a name that
+-- may be a person's. all: what inside.lua found; a folder that has its poster already was not asked for since the pages opened.
+function posters.title(path, all)
+    local top = settings.top(path) or ""
+    local q = queries[path] and queries[path].q
+    if type(q) ~= "table" then q = all and title.of(path, top, all, nil, nil, posters.above, posters.around) end
+    if type(q) == "table" then return q.title, true end
+    return title.text(path, top, posters.above), false
 end
 
 -- Asks all three. fn(list, failed) when they have answered: candidates, the best first.

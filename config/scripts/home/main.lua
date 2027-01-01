@@ -37,6 +37,7 @@ settings.late = own_keys
 
 local pages, menu, speed    -- loaded when first shown
 local bar, paused, opening, failed, resize
+local coming, origin        -- the page that the next video, or the one that plays, was opened on; nil: not from a page
 local go_home, close_pages, find_subtitles
 
 -- ModernZ's bar stays away while a page covers the window.
@@ -75,7 +76,8 @@ local function show_cards() next_video.show(); ask.show() end
 local function show(name)
     if not pages then
         pages = require "pages"
-        pages.play = function(path, sure)
+        pages.play = function(path, sure, from)
+            coming = from or false
             ask.leave()
             if sure then ask.sure(path) end
             opening = path
@@ -83,7 +85,7 @@ local function show(name)
             mp.set_property_native("pause", false)
             mp.commandv("loadfile", path, "replace")
         end
-        pages.leave = function() if idle() then pages.go("home") else go_home() end end
+        pages.leave = function() if idle() then pages.go("home") else go_home(true) end end
         pages.back = function()
             if not idle() then return close_pages() end
             if pages.name ~= "home" then pages.go("home") else mp.set_property_native("fullscreen", false) end
@@ -126,9 +128,11 @@ function ui.failed()
     if idle() then pcall(show, "home") end
 end
 
--- Leaves the video as if mpv were closed, but shows Home instead.
-function go_home()
+-- Leaves the video as if mpv were closed, but shows the page it was opened on, or Home.
+function go_home(only_home)
     if idle() then return show("home") end
+    -- A page over the video leads Home; but not the one on which a card was clicked whose video has not begun yet.
+    if only_home or pages and pages.panel.opened and not opening then origin = nil end
     close_hanging()
     history.save()
     if settings.get("resume") then mp.command("write-watch-later-config") end
@@ -141,8 +145,27 @@ function go_home()
 end
 
 mp.observe_property("idle-active", "bool", function(_, now)
-    if now and not (failed and pages.panel.opened) then show("home") end
+    if now and not (failed and pages.panel.opened) then
+        local from = origin
+        if from and from.path then ui.guard(function() show(from.name); pages.go_back(from) end)() else show("home") end
+    end
+    if now then origin = nil end
     if now then failed = nil end
+end)
+-- The next video of the folder keeps the page: the entry that was opened is still in the playlist, or next.lua put another in its place.
+next_video.instead = function() if origin then coming = origin end end
+mp.add_hook("on_before_start_file", 40, function()
+    local now, still
+    for _, e in ipairs(mp.get_property_native("playlist") or {}) do
+        if e.current then now = e.id end
+        still = still or origin and e.id == origin.id
+    end
+    if coming ~= nil then
+        origin = coming or nil
+        -- Left before it has begun: the card that was clicked.
+        if origin then origin.id, origin.path = now, origin.path or opening end
+    elseif not still then origin = nil end
+    coming = nil
 end)
 mp.register_event("start-file", function()
     if resize then mp.set_property("auto-window-resize", resize); resize = nil end
@@ -154,6 +177,7 @@ mp.add_hook("on_load", 10, function()
 end)
 mp.register_event("file-loaded", function()
     opening = nil
+    if origin then origin.path = files.full(mp.get_property("path", "")) end
     close_pages()
     if menu then menu.changed() end
 end)
@@ -177,7 +201,7 @@ function open_menu(pointer, name, place)
     if not menu then
         keys = keys or require "keys"
         menu = require "menu"
-        menu.home, menu.page, menu.find = go_home, show, find_subtitles
+        menu.home, menu.page, menu.find = function() go_home() end, show, find_subtitles
         menu.closed = function() if not covered() then let_go() end; show_cards() end
     end
     hide_cards()

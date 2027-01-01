@@ -85,10 +85,62 @@ module.exports = [
   ['Peaky Blinders', ['a.mkv', 'b.mkv'], 55, 'Peaky Blinders||any|', 'tv-Peaky-Blinders-2013'], ['Wadjda', ['one.mkv', 'two.mkv'], 50, 'Wadjda||any|', 'film-Wadjda'],
   ['Fargo   ', ['one.mkv', 'two.mkv'], 98, 'Fargo||any|', null],
   // general names, collections, private things: nothing is asked
-  ...['Movies', 'Films', 'Series', 'TV Shows', 'Anime', 'Videos', 'Downloads', 'New folder', 'New folder (2)', 'My Movies', 'Extras', 'Subs', 'Specials', 'Movies 4K', 'Kids', 'أفلام', 'مسلسلات', 'أنمي', 'مجلد جديد', 'Season 01', 'Family', 'Camera Roll']
+  ...['Movies', 'Films', 'Series', 'TV Shows', 'Anime', 'Videos', 'Downloads', 'New folder', 'New folder (2)', 'My Movies', 'Extras', 'Subs', 'Specials', 'Movies 4K', 'Movies & Series', 'Films and TV', 'أفلام ومسلسلات', 'Kids', 'أفلام', 'مسلسلات', 'أنمي', 'مجلد جديد', 'Season 01', 'Family', 'Camera Roll']
     .map(n => [n, ['x.mkv'], 100]),
   ['Christopher Nolan', ['Inception (2010)/a.mkv', 'The Dark Knight (2008)/a.mkv', 'Dunkirk (2017)/a.mkv'], 148],
   ['Harry Potter', eps('Harry Potter and the ## (2001)/a.mkv', 8), 150], ['Marvel', ['Iron Man (2008).mkv', 'Thor (2011).mkv', 'Ant-Man (2015).mkv'], 126],
   ['Stuff', ['Breaking Bad/a S01E01.mkv'], 47], ['The Matrix Collection', ['The Matrix (1999)/a.mkv', 'The Matrix Reloaded (2003)/a.mkv'], 136],
   ['Trip', ['IMG_2041.mov', 'IMG_2042.mov', 'VID_20230401_1200.mp4'], 1], ['2023', ['20230401_120000.mp4'], 1], ['2019', ['a.mp4'], 1], ['Inception', [], null],
+  // season folders with a name of their own: a series, not a collection
+  ['Some Folder', [...eps('Dark S01/a S01E##.mkv'), ...eps('Dark S02/a S02E##.mkv')], 50, 'Dark||series|', 'tv-Dark-2017'],
+  ['general', [...eps('Breaking Bad S01/S01E##.mkv'), ...eps('Breaking Bad S02/S02E##.mkv')], 47, 'Breaking Bad||series|', 'tv-Breaking-Bad-2008'],
+  ['Series', [...eps('Dark Season 1/##.mkv'), ...eps('Dark Season 2/##.mkv')], 50, 'Dark||series|', 'tv-Dark-2017'],
+  ['07', [...eps('Sherlock S01/##.mkv'), ...eps('Sherlock S02/##.mkv'), 'Extras/a.mkv'], 88, 'Sherlock||series|', 'tv-Sherlock-2010'],
+  ['Series ', [...eps('Dark S01/##.mkv'), ...eps('Sherlock S01/##.mkv')], 50], ['Series  ', [...eps('Dark S01/##.mkv'), ...eps('Dark S02/##.mkv'), 'Dune/a.mkv', 'Titanic/a.mkv'], 50], ['Series   ', eps('Dark S01/##.mkv'), 50],
+  ['general ', [...eps('Season 1/##.mkv'), ...eps('Season 2/##.mkv')], 47],
+  ['Breaking Bad  ', [...eps('الموسم الأول/##.mkv'), ...eps('الموسم الثاني/##.mkv')], 47, 'Breaking Bad||series|', 'tv-Breaking-Bad-2008'],
+  // The videos, or the seasons, name another title than the folder: theirs is asked, never its own name, which may be a person's.
+  ['Some Person', [...eps('Dark S01/##.mkv'), ...eps('Dark S02/##.mkv')], 50, 'Dark||series|', 'tv-Dark-2017'], ['Some Person ', eps('Dark S01E##.mkv'), 50, 'Dark||series|', 'tv-Dark-2017'],
+  ['Some Person  ', eps('Season 1/Dark S01E##.mkv'), 50, 'Dark||series|', 'tv-Dark-2017'], ['Some Person/Season 1', eps('Dark S01E##.mkv'), 50, 'Dark||1|series|', 'tv-Dark-2017'],
+  ['Some Person 2019', ['Inception.2010.1080p.mkv'], 148, 'Inception|2010|film|', 'film-Inception'], ['Some Person 1', eps('Season 1/Sherlock.1080p.Part ##.mkv'), 88, 'Sherlock||series|', 'tv-Sherlock-2010'],
+  ['Attack on Titan  ', eps('[SubGroup] Shingeki no Kyojin - ##.mkv', 25), 24, 'Shingeki no Kyojin||series|anime', 'ani-Attack-on-Titan-2013'],
+  // a season whose videos say nothing, in a folder where the other seasons, or their videos, do: [..., what else lies beside it]
+  ['Some Person/Season 4', eps('S04E##.mkv'), 50, 'Dark||4|series|', 'tv-Dark-2017', undefined, eps('Season 2/Dark S02E##.mkv')], ['Some Person/Season 5', eps('##.mkv'), 50, 'Dark||5|series|', 'tv-Dark-2017', undefined, [...eps('Dark S02/##.mkv'), ...eps('Dark S03/##.mkv')]],
+  ['Some Person/Season 6', eps('S06E##.mkv'), 50, undefined, undefined, undefined, ['Season 2/Dark S02E01.mkv', 'Season 2/Friends S02E02.mkv', 'Season 3/Sherlock S03E01.mkv']], ['Game of Thrones/Season 2', eps('S02E##.mkv'), 55, 'Game of Thrones||2|series|', 'tv-Game-of-Thrones-2011-s2', undefined, eps('Season 1/Game of Thrones S01E##.mkv')],
+  // the same when the name comes from further up, through "Series", "TV" or "01": [..., what lies in the first folder]
+  ['Some Person/Series/Season 1', eps('##.mkv'), 50, 'Dark||1|series|', 'tv-Dark-2017', undefined, eps('Series/Season 2/Dark S02E##.mkv')], ['Some Person/Series/Season 2', eps('S02E##.mkv'), 50, undefined, undefined, undefined, eps('Dark S01/##.mkv')],
+  ['Some Person/TV', eps('S01E##.mkv'), 50], ['Some Person/01', eps('##.mkv'), 50, 'Dark||series|', 'tv-Dark-2017', undefined, eps('02/Dark S02E##.mkv')],
+  ['Some Person/Series/Season 3', eps('##.mkv'), 50, undefined, undefined, undefined, ['Series/Season 4/Dark S04E01.mkv', 'Series/Season 5/Friends S05E01.mkv', 'Series/Season 6/Sherlock S06E01.mkv']], ['Some Person/02', eps('##.mkv'), 50, undefined, undefined, undefined, ['01/Dark S01E01.mkv', '01/Friends S01E02.mkv', '01/Sherlock S01E03.mkv']],
+  ['Breaking Bad/Series/Season 1', eps('##.mkv'), 47, 'Breaking Bad||1|series|', 'tv-Breaking-Bad-2008-s1'], ['Breaking Bad/TV/Season 2', eps('S02E##.mkv'), 47, 'Breaking Bad||2|series|', 'tv-Breaking-Bad-2008-s2', undefined, eps('TV/Season 1/Breaking Bad S01E##.mkv')], ['Breaking Bad/Series', eps('S01E##.mkv'), 47], ['Breaking Bad/01', eps('##.mkv'), 47, 'Breaking Bad||series|', 'tv-Breaking-Bad-2008'],
+  // several titles, or names that may be no titles at all: nothing
+  ['Some Person   ', ['Dark S01E01.mkv', 'Friends S01E02.mkv', 'Sherlock S01E03.mkv'], 50], ['Some Person/Season 2', ['Dark S02E01.mkv', 'Friends S02E02.mkv', 'Sherlock S02E03.mkv'], 50],
+  ['Some Person 2017', ['Birthday party 2017.mkv'], 50], ['Some Person 2016', eps('Birthday party - ##.mkv'), 50], ['Some Person 2015|', eps('Birthday party - ##.mkv'), 50], ['Some Person|', eps('Birthday party 2014 ##.mkv'), 50],
+  ['Some Person/Old', ['Birthday.mkv'], 50], ['Some Person 2014', ['Family.mkv', 'Holiday.mkv'], 50], ['Some Person    ', ['Birthday party.mkv'], 50], ['Some Person 2018', ['Birthday party.mkv'], 50], ['Some Person     ', ['Dune.2021.1080p.mkv', 'Inception.2010.1080p.mkv'], 148], ['Some Person      ', ['S01E01.mkv', 'Dark S01E02.mkv', 'Friends S01E03.mkv'], 50],
+  // the same title, only written in another way, or names of episodes: as ever
+  ['Spy x Family', eps('[SubGroup] SPYxFAMILY - ##.mkv', 12), 24, 'Spy x Family||series|anime', 'ani-SPY-x-FAMILY-2022'], ['Game of Thrones', eps('got.s01e##.mkv', 10), 55, 'Game of Thrones||series|', 'tv-Game-of-Thrones-2011'],
+  ['Chernobyl ', ['Season 1/Vichnaya Pamyat.mkv', 'Season 1/Open Wide.mkv', 'Season 1/Please Remain Calm.mkv'], 60, 'Chernobyl||series|', 'tv-Chernobyl-2019'], ['Sherlock ', eps('## - A name.mkv', 3), 88, 'Sherlock||series|', 'tv-Sherlock-2010'],
+  ['Amelie ', ['Amélie.mkv'], 122, 'Amelie||film|', 'film-Am-lie'], ['Dark ', eps('Dark - Secrets S01E##.mkv'), 50, 'Dark||series|', 'tv-Dark-2017'],
+  // a chosen folder itself, "chosen|": by its own name only when the names of its videos or seasons say it too
+  ['Breaking Bad|', [...eps('Season 1/Breaking Bad S01E##.mkv'), ...eps('Season 2/Breaking Bad S02E##.mkv')], 47, 'Breaking Bad||series|', 'tv-Breaking-Bad-2008'],
+  ['Breaking Bad|', [...eps('Breaking Bad S01/S01E##.mkv'), ...eps('Breaking Bad S02/S02E##.mkv')], 47, 'Breaking Bad||series|', 'tv-Breaking-Bad-2008'],
+  ['Breaking Bad|', [...eps('Season 1/##.mkv'), ...eps('Season 2/##.mkv')], 47], ['Breaking Bad|', eps('S01E##.mkv'), 47], ['Breaking Bad|', eps('Episode ##.mkv'), 47], ['Breaking Bad|', eps('Season 1/S01E##.mkv'), 47],
+  ['Sherlock|', eps('Sherlock S01E##.mkv'), 88, 'Sherlock||series|', 'tv-Sherlock-2010'], ['Inception (2010)|', ['Inception.1080p.mkv'], 148, 'Inception|2010|film|', 'film-Inception'], ['The Matrix 1999|', ['The Matrix CD1.avi', 'The Matrix CD2.avi'], 68, 'The Matrix|1999|film|', 'film-The-Matrix'],
+  ['Inception (2010)|', ['a.mkv'], 148], ['Personone 2019|', ['a.mkv'], 50], ['Personone 2019|', ['Birthday.mkv'], 50], ['Personone 2019|', ['Personone birthday.mkv', 'Personone at school.mkv'], 50], ['Personone 2019|', eps('##.mkv'), 50],
+  ['Personone 2019|', ['Inception.2010.1080p.mkv'], 148, 'Inception|2010|film|', 'film-Inception'], ['Some Person|', eps('Dark S01E##.mkv'), 50, 'Dark||series|', 'tv-Dark-2017'], ['Dark|', eps('Dark Matter S01E##.mkv'), 45, 'Dark Matter||series|', null],
+  ['Inception|', ['a.mkv'], 148], ['Inception|', ['Inception.mkv'], 148], ['Personone|', ['a.mkv', 'b.mkv'], 50], ['Personone |', eps('Clip ##.mkv'), 5], ['Personone|', eps('S01E##.mkv'), 50], ['Personone|', [...eps('Season 1/##.mkv'), ...eps('Season 2/##.mkv')], 50],
+  ['Personone  |', ['Dark S01E01.mkv', 'Friends S01E02.mkv', 'Sherlock S01E03.mkv'], 50], ['Personone   |', [...eps('Dark S01/##.mkv'), ...eps('Dark S02/##.mkv')], 50, 'Dark||series|', 'tv-Dark-2017'], ['Personone    |', ['Dark/S01E01.mkv', 'Friends/S01E01.mkv'], 50],
+  ['Personfour|', [...eps('Personfour S01/Dark S01E##.mkv'), ...eps('Personfour S02/Dark S02E##.mkv')], 50, 'Dark||series|', 'tv-Dark-2017'], ['Breaking Bad|', eps('الموسم الأول/Breaking Bad S01E##.mkv'), 47, 'Breaking Bad||series|', 'tv-Breaking-Bad-2008'],
+  ['Videos|', eps('S01E##.mkv'), 47], ['Videos |', [...eps('Dark S01/##.mkv'), ...eps('Dark S02/##.mkv')], 50, 'Dark||series|', 'tv-Dark-2017'],
+  ['أفلام ومسلسلات|', [...eps('Dark/S01E##.mkv'), 'Dune/a.mkv'], 50], ['أفلام ومسلسلات|', eps('الحلقة ##.mkv'), 50], ['شخص|', eps('الحلقة ##.mkv'), 50], ['ما وراء الطبيعة|', eps('مسلسل ما وراء الطبيعة الحلقة ##.mkv', 6), 45, 'ما وراء الطبيعة||series|', 'tv-Paranormal-2020'],
+  // folders in one with an Arabic name: as in any other
+  ['أفلام ومسلسلات|Breaking Bad', eps('S01E##.mkv'), 47, 'Breaking Bad||series|', 'tv-Breaking-Bad-2008'], ['أفلام ومسلسلات|ما وراء الطبيعة', eps('الحلقة ##.mkv', 6), 45, 'ما وراء الطبيعة||series|', 'tv-Paranormal-2020'],
+  ['أفلام ومسلسلات|الموسم 1', eps('الحلقة ##.mkv'), 47, undefined, undefined, ['الموسم 1', 'الموسم 2']],
+  // season folders directly in it
+  ['Breaking Bad|Season 1', eps('Breaking Bad S01E##.mkv'), 47, 'Breaking Bad||1|series|', 'tv-Breaking-Bad-2008-s1', ['Season 1', 'Season 2', 'Extras']],
+  ['Breaking Bad |S02', ['Breaking Bad - Seven Thirty-Seven.mkv', 'Breaking Bad - Grilled.mkv'], 47, 'Breaking Bad||2|series|', 'tv-Breaking-Bad-2008-s2', ['S01', 'S02']],
+  ['Sherlock (2010)|Season 2', eps('Sherlock S02E##.mkv'), 88, 'Sherlock|2010|2|series|', 'tv-Sherlock-2010', ['Season 1', 'Season 2']],
+  ...[eps('##.mkv'), eps('S01E##.mkv'), eps('Episode ##.mkv'), ['Birthday.mkv', 'School.mkv'], ['Birthday.mkv'], ['Personone at school.mkv', 'Birthday.mkv', 'Holiday.mkv']].flatMap(v => [['Breaking Bad|Season 1', v, 47, undefined, undefined, ['Season 1', 'Season 2']], ['Personone|Season 1', v, 47, undefined, undefined, ['Season 1', 'Season 2']]]),
+  // a season card must not give away the name of a chosen folder whose videos are of another title
+  ['Personone |Season 1', eps('Dark S01E##.mkv'), 50, 'Dark||1|series|', 'tv-Dark-2017', ['Season 1', 'Season 2']], ['Personone  |Season 1', ['Dark S01E01.mkv', 'Friends S01E02.mkv', 'Sherlock S01E03.mkv'], 50, undefined, undefined, ['Season 1', 'Season 2']],
+  ['Personone|Season 1', eps('##.mkv'), 47, undefined, undefined, ['Season 1', 'Dune', 'Titanic']], ['Videos|Season 1', eps('##.mkv'), 47, undefined, undefined, ['Season 1', 'Season 2']],
 ];

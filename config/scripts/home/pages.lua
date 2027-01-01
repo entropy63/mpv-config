@@ -8,6 +8,10 @@ local posters = require "posters"
 local drives = require "drives"
 local inside = require "inside"
 local store = require "store"
+local folders = require "folders"
+local popups = require "popup"
+local title = require "title"
+local kinds_of = require "kinds"
 
 local pages = { name = "home" }
 local GREY, DIM = "a3a4ab", "6b6c73"
@@ -18,12 +22,22 @@ local TEXT, BETWEEN = 46.5, 24 -- below a picture, and from one row to the next
 local NAV = { { "home", "Home", "home" }, { "history", "History", "hist" }, { "folder", "My folder", "folder" }, { "settings", "Settings", "gear" }, { "keys", "Keys", "key" } }
 
 local panel
-local place                -- the folder shown on My folder; nil: the chosen one
+local place                -- the folder shown on My folder; nil: the chosen one, or all of them when there are several
+local heights = {}         -- how high a folder's part of Home was, for those not on the screen
 local seen = {}            -- what was read from the disk while the pages are open
 local last = {}            -- the same from earlier: shown while a drive is asked again
+local back_to              -- after a video: { path = its card is to be marked, from = its id began like that, place = ... }
 local wanted               -- a video that was clicked and whose drive has not answered yet
 local bad = {}             -- what could not be drawn: left out until the pages open again
 local draw_page = {}
+
+-- Home sorted into groups (Settings)
+local GROUPS = { { "show", "TV shows", "No TV shows here." }, { "movie", "Movies", "No movies here." }, { "other", "Other", "Nothing else here." } }
+-- "?show": a group in place of a folder. No path begins like that.
+local function group_of(dir)
+    for _, g in ipairs(GROUPS) do if dir == "?" .. g[1] then return g end end
+end
+local function is_sorted() return settings.get("sorted") and settings.get("folder") ~= nil end
 
 local function cached(key, fn)
     if seen[key] == nil then
@@ -75,6 +89,7 @@ local function try(p, path, fn, ...)
     p:redraw()
 end
 
+-- pages.play(path, sure, from): from = the page that a card was opened on; nil: not from a card.
 -- main.lua fills these in.
 pages.play, pages.leave, pages.back = nil, nil, nil
 -- A video waits behind the page.
@@ -83,7 +98,7 @@ function pages.over_video() return not mp.get_property_native("idle-active") end
 function pages.place() return place end
 function pages.go(name, dir)
     pages.name, place = name, dir
-    seen, wanted = {}, nil
+    seen, wanted, back_to = {}, nil, nil
     if name == "keys" then require("keys").refresh() end
     history.reload()
     if name == "home" or name == "history" then panel.tops[name] = 0 end
@@ -95,26 +110,64 @@ function pages.go(name, dir)
     panel:redraw()
 end
 
+-- Where a file dialog begins: in the chosen folder that is on the page, else in the first one.
+local function start_dir() return pages.name == "folder" and place and settings.top(place) or settings.get("folder") end
+-- Where a card was opened, and back there after the video. path: the one that played last.
+local function where()
+    local hit = panel.hot or ""
+    return { name = pages.name, place = place, tops = { home = panel.tops.home, history = panel.tops.history, folder = panel.tops.folder }, card = hit, from = hit:match("^(.-)%d+$") or "" }
+end
+function pages.go_back(from)
+    if from.place and not settings.top(from.place) and not (group_of(from.place) and is_sorted()) then return pages.go("home") end
+    pages.go(from.name, from.place)
+    for id, top in pairs(from.tops) do panel.tops[id] = top end
+    panel.hot = from.card
+    back_to = { path = files.is_url(from.path) and from.path or folders.key(from.path), from = from.from, folder = from.name == "folder" }
+end
+local function is_back(path) return back_to and back_to.path == (files.is_url(path) and path or folders.key(path)) end
+-- Marks a card of a long list, which may not be on the screen: item i at y, h high, in a view of that height.
+local function mark(id, list, y, h, view)
+    local top = panel.tops[list] or 0
+    if y < top then top = y elseif y + h > top + view then top = y + h - view + 4 end
+    panel.tops[list], panel.hot, panel.by_mouse, back_to = top, id, false, nil
+end
+
 local function open_file()
-    files.ask("video", settings.get("folder"), ui.guard(function(path) pages.play(path) end))
+    files.ask("video", start_dir(), ui.guard(function(path) pages.play(path) end))
 end
 local function choose_folder()
-    files.ask("folder", settings.get("folder"), ui.guard(function(path)
-        pages.keep("folder", path)
+    files.ask("folder", start_dir(), ui.guard(function(path)
+        pages.kept(settings.replace_folder(path))
         pages.go(pages.name == "settings" and "settings" or "folder")
     end))
 end
-pages.open_file, pages.choose_folder = open_file, choose_folder
+-- A folder more. The page stays: Settings, or the folders side by side.
+local function add_folder()
+    files.ask("folder", start_dir(), ui.guard(function(path)
+        local fine, why = settings.add_folder(path)
+        if why then return panel:note(why == "there" and "“" .. folders.name(path) .. "” is on Home already." or ("Home shows at most %d folders."):format(folders.MOST)) end
+        if pages.name ~= "settings" then pages.go("folder") end
+        pages.kept(fine)
+    end))
+end
+function pages.remove_folder(path)
+    local fine = settings.remove_folder(path)
+    if pages.name == "folder" and place then pages.go("folder") else pages.stay() end
+    panel:note("“" .. folders.name(path) .. "” is only taken off Home. Nothing is deleted.")
+    pages.kept(fine)
+end
+pages.open_file, pages.choose_folder, pages.add_folder = open_file, choose_folder, add_folder
 
 -- Said once on each page.
 function pages.unsaved()
     if store.complain(pages.name) then panel:note("Changes can't be saved here: the disk is full, or mpv may not write to its folder.") end
 end
 store.failed = function() panel:redraw() end
-function pages.keep(key, value)
-    if not settings.set(key, value) then pages.unsaved() end
+function pages.kept(fine)
+    if not fine then pages.unsaved() end
     panel:redraw()
 end
+function pages.keep(key, value) pages.kept(settings.set(key, value)) end
 
 -- For a value that goes on in steps while a button is held: it counts at once and is saved once, when the steps have stopped.
 local waiting
@@ -134,6 +187,43 @@ function pages.keep_soon(key, value)
 end
 mp.register_event("shutdown", save_now)
 
+-- Home sorted into groups (Settings) ----------------------------------------------------------------
+
+-- What lies directly in the chosen folders: show, movie, other = lists like files.list; left: how many are not known yet; away: folders not there.
+local function groups()
+    local now = seen.groups
+    if now and now.version == kinds_of.version then return now end
+    local list = settings.get("folders")
+    now = { version = kinds_of.version, left = 0, away = {} }
+    local by_name, names, twice = {}, { {}, {} }, {}
+    for _, top in ipairs(list) do
+        local all = listing(top)
+        if all == "wait" then now.left = now.left + 1 elseif not all then now.away[#now.away + 1] = top end
+        for _, f in ipairs(type(all) == "table" and all or {}) do
+            local key = folders.key(f.path)
+            -- One folder may lie in another one that is chosen too.
+            if not twice[key] and not (f.dir and folders.at(list, f.path)) then
+                twice[key] = true
+                local kind = kinds_of.of(f, top, function() seen.groups = nil; panel:redraw() end)
+                if not kind then now.left = now.left + 1 else
+                    local n = names[f.dir and 1 or 2]
+                    if not by_name[f.name] then by_name[f.name] = {} end
+                    if not n[f.name] then n[f.name] = true; n[#n + 1] = f.name end
+                    table.insert(by_name[f.name], { f, kind })
+                end
+            end
+        end
+    end
+    for _, g in ipairs(GROUPS) do now[g[1]] = {} end
+    for i, n in ipairs(names) do
+        for _, s in ipairs(files.sort(n)) do
+            for _, e in ipairs(by_name[s]) do if (e[1].dir and 1 or 2) == i then table.insert(now[e[2]], e[1]) end end
+        end
+    end
+    seen.groups = now
+    return now
+end
+
 -- Cards ------------------------------------------------------------------------------------------
 
 local function gone_note(p, name) p:note("“" .. name .. "” is not there any more, or its drive is not connected.") end
@@ -141,13 +231,14 @@ local function gone_note(p, name) p:note("“" .. name .. "” is not there any 
 -- sure: to go on where it was left, without asking.
 local function open_video(p, path, name, sure)
     seen["there:" .. path], wanted = nil, nil
-    if files.is_url(path) then return pages.play(path, sure) end
+    local from = where()
+    if files.is_url(path) then return pages.play(path, sure, from) end
     local says, asking = drives.state(path, answered)
     if says == "no" and not asking then drives.again(path); asking = true end
     -- Asked again, but it answered a while ago: mpv itself says so if the video is gone.
-    if says == "yes" and (asking or files.there(path)) then return pages.play(path, sure) end
+    if says == "yes" and (asking or files.there(path)) then return pages.play(path, sure, from) end
     if says == "yes" then return gone_note(p, name) end
-    wanted = { path = path, name = name, sure = sure }
+    wanted = { path = path, name = name, sure = sure, from = from }
     drives.state(path, answered)
     p:note("Waiting for the drive of “" .. name .. "”. It opens as soon as the drive answers.")
 end
@@ -161,7 +252,7 @@ answered = ui.guard(function()
     local w = wanted
     if says ~= "yes" and asking then return end
     wanted = nil
-    if says == "yes" and files.there(w.path) then pages.play(w.path, w.sure) else gone_note(panel, w.name) end
+    if says == "yes" and files.there(w.path) then pages.play(w.path, w.sure, w.from) else gone_note(panel, w.name) end
 end)
 
 -- Returns the length of the video, and whether that is still to come.
@@ -187,7 +278,7 @@ local function card(p, id, x, y, w, item)
     local first = p.list and p.list.y or 0
     local visible = y < first + (p.list and p.list.h or p.h) and y + h + 46 > first
     local gone = item.gone
-    local hot = p:hit(id, x, y, w, h + 46, { click = item.click, more = item.more, card = true })
+    local hot = p:hit(id, x, y, w, h + 46, { click = item.click, more = item.more, card = true, path = item.path })
     if visible then
         -- Looks into the folder: only for what is on the screen.
         if item.lazy then item.lazy(item); item.lazy = nil end
@@ -289,10 +380,12 @@ end
 local function entry(f)
     if f.dir then
         return { title = f.name, path = f.path, dir = true, click = function() pages.go("folder", f.path) end, more = function() pages.choose_poster(f) end, lazy = function(item)
-            local all = inside.of(f.path, function() seen["item:" .. f.path] = nil; panel:redraw() end)
+            local all = inside.of(f.path, function() for _, kind in ipairs { "item:", "chosen:", "sorted:" } do seen[kind .. f.path] = nil end; panel:redraw() end)
             if not all then item.under = "Folder"; return end
             item.picture, item.inside = all.first, all
+            local seasons = title.seasons(f.name, all.dirs)
             item.under = all.videos == 0 and "No videos" or all.videos == 1 and "1 video" or all.videos .. (all.more and "+" or "") .. " videos"
+            if seasons and all.videos > 0 then item.under = seasons .. (seasons == 1 and " season · " or " seasons · ") .. item.under end
         end }
     end
     local e = history.find(f.path)
@@ -302,6 +395,31 @@ local function entry(f)
 end
 
 local function item_of(f) return cached("item:" .. f.path, function() return entry(f) end) end
+
+-- In a group: right click or the menu key puts it into another one.
+local SAYS = { show = "This is a TV show", movie = "This is a movie", other = "This is something else" }
+local function sorted_item(f)
+    return cached("sorted:" .. f.path, function()
+        local item = entry(f)
+        item.more = function()
+            popups.open(panel, function(p)
+                local items, now = {}, nil
+                if f.dir then items[1] = { label = "Choose another poster", fn = function() p.popup = nil; pages.choose_poster(f) end } end
+                for _, g in ipairs(GROUPS) do for _, e in ipairs(groups()[g[1]]) do if e.path == f.path then now = g[1] end end end
+                for _, g in ipairs(GROUPS) do
+                    items[#items + 1] = { label = SAYS[g[1]], mark = g[1] == now or nil, fn = function()
+                        p.popup = nil
+                        kinds_of.choose(f.path, g[1])
+                        seen.groups = nil
+                        p:redraw()
+                    end }
+                end
+                popups.list(p, (p.popup_x or 0) + 260, p.popup_y, nil, items, p.popup_from)
+            end)
+        end
+        return item
+    end)
+end
 
 local function headline(p, x, y, w, title, id, link, fn, size)
     size = size or 18
@@ -320,11 +438,25 @@ local function empty(p, x, y, w, line, id, label, fn)
     return 72
 end
 
--- In place of a folder's videos.
-local function no_videos(p, x, y, w, list, id)
+-- In place of a folder's videos. dir: one of several, that can be taken off.
+local function no_videos(p, x, y, w, list, id, dir)
     if list == "wait" then return empty(p, x, y, w, "Looking in the folder…") end
-    return empty(p, x, y, w, list and "There are no videos in this folder." or "This folder is not there, or its drive is not connected.",
-        id, "Choose another folder", choose_folder)
+    local line = list and "There are no videos in this folder." or "This folder is not there, or its drive is not connected."
+    if dir then return empty(p, x, y, w, line, id, "Remove from Home", function() pages.remove_folder(dir) end) end
+    if #settings.get("folders") > 1 then return empty(p, x, y, w, line) end
+    return empty(p, x, y, w, line, id, "Choose another folder", choose_folder)
+end
+
+-- Sorted Home: a chosen folder that is not there. Any click, Enter or the menu key offers to take it off.
+local function away_line(p, id, x, y, w, line)
+    local function more()
+        popups.open(panel, function(p)
+            popups.list(p, (p.popup_x or 0) + 260, p.popup_y, nil, { { label = "Remove from Home", fn = function() p.popup = nil; pages.remove_folder(line.path) end } }, p.popup_from)
+        end)
+    end
+    local hot = p:hit(id, x - 8, y, w + 16, 26, { click = function(p, mx, my) pages.more(p:find(id), mx, my) end, more = more })
+    if hot then p:box(x - 8, y, w + 16, 26, { fill = "1f1f23", r = 6 }) end
+    p:text(x, y + 13, line.text, { color = hot and "ffffff" or GREY, w = w })
 end
 
 -- Pages -------------------------------------------------------------------------------------------
@@ -336,42 +468,130 @@ function draw_page.home(p, x, w)
     for _, e in ipairs(without_bad(history.unfinished())) do
         if #going < columns(w, WIDE) and there(e.path) then going[#going + 1] = e end
     end
-    local dir = settings.get("folder")
-    local list = dir and listing(dir)
-    local dirs, videos = 0, 0
-    if type(list) == "table" then dirs, videos = kinds(list) end
     local first = #going > 0 and rows_height(w, WIDE, 1) or 72
-    -- My folder takes as many rows as fit, at least one of each kind; when those do not fit, the page scrolls.
-    local room = p.h - 26 - 37 * 2 - first - 24 - 26 + BETWEEN
+    local list = settings.get("folders")
+    local n = math.max(1, #list)
+    local sorted = is_sorted() and groups()
+    if sorted then
+        list = {}
+        -- Nothing is called missing before all are known.
+        for _, g in ipairs(GROUPS) do if #sorted[g[1]] > 0 or sorted.left == 0 and #sorted.away == 0 and g[1] ~= "other" then list[#list + 1] = g end end
+        n = math.max(1, #list)
+    end
+    -- The window is shared equally. A folder takes as many rows as fit in its part, at least one of each kind; when those do not fit, the page scrolls.
+    local share = (p.h - 26 - 37 - first - 26 - n * (24 + 37)) / n + BETWEEN
     local tall, wide = rows_height(w, TALL, 1) + BETWEEN, rows_height(w, WIDE, 1) + BETWEEN
-    local dir_rows, video_rows = math.min(dirs, 1), math.min(videos, 1)
-    local dirs_most, videos_most = math.ceil(dirs / columns(w, TALL)), math.ceil(videos / columns(w, WIDE))
-    room = room - dir_rows * tall - video_rows * wide
-    while dir_rows < dirs_most and room >= tall do dir_rows, room = dir_rows + 1, room - tall end
-    while video_rows < videos_most and room >= wide do video_rows, room = video_rows + 1, room - wide end
-    local second = dirs + videos > 0 and dir_rows * tall + video_rows * wide - BETWEEN or 72
-    p:scroll("home", x, 26, w, p.h - 26, 37 + first + 24 + 37 + second + 26, function(y)
+    -- What a folder, or a group, shows and how high that is.
+    local function part(all)
+        local dirs, videos = 0, 0
+        if type(all) == "table" then dirs, videos = kinds(all) end
+        local dir_rows, video_rows = math.min(dirs, 1), math.min(videos, 1)
+        local dirs_most, videos_most = math.ceil(dirs / columns(w, TALL)), math.ceil(videos / columns(w, WIDE))
+        local room = share - dir_rows * tall - video_rows * wide
+        while dir_rows < dirs_most and room >= tall do dir_rows, room = dir_rows + 1, room - tall end
+        while video_rows < videos_most and room >= wide do video_rows, room = video_rows + 1, room - wide end
+        return { list = all, dirs = dirs, videos = videos, dir_rows = dir_rows, video_rows = video_rows, h = dirs + videos > 0 and dir_rows * tall + video_rows * wide - BETWEEN or 72 }
+    end
+    -- Only a folder that is on the screen is read: the others keep the height they had, or a likely one.
+    local parts, top, y = {}, p.tops.home or 0, 37 + first
+    for i, g in ipairs(sorted and list or {}) do
+        parts[i] = part(sorted[g[1]])
+        parts[i].y = y + 24
+        y = parts[i].y + 37 + parts[i].h
+    end
+    -- Folders that are not there: a line each at the end.
+    local lines = {}
+    for _, f in ipairs(sorted and sorted.away or {}) do lines[#lines + 1] = { path = f, text = "“" .. folders.name(f) .. "” is not there, or its drive is not connected." } end
+    local lines_y = y + 24
+    if #lines > 0 then y = lines_y + #lines * 26 end
+    for i = 1, sorted and 0 or n do
+        local dir = list[i]
+        local known = heights[dir]
+        local h = known and known.w == w and known.tall == p.h and known.h or tall - BETWEEN
+        local from = y + 24
+        if n == 1 or from < top + p.h - 26 and from + 37 + h > top then
+            parts[i] = part(dir and listing(dir))
+            h = parts[i].h
+            if dir and parts[i].list ~= "wait" then heights[dir] = { w = w, tall = p.h, h = h } end
+        end
+        parts[i] = parts[i] or {}
+        parts[i].y = from
+        y = from + 37 + h
+    end
+    p:scroll("home", x, 26, w, p.h - 26, y + 26, function(y)
         headline(p, x, y + 12.5, w, "Continue watching", "home:all", #history.list() > 0 and "Show all" or nil, function() pages.go("history") end)
+        -- Beside it, so that nothing moves when it goes.
+        if sorted and sorted.left > 0 then p:text(x + p:size("Continue watching", 18, 600) + 16, y + 13.5, "Sorting…", { size = 14, color = GREY }) end
         if #going > 0 then
             rows(p, "home:go", x, y + 37, w, WIDE, going, watched, 1, #going)
         else
             empty(p, x, y + 37, w, "Videos you did not finish wait here.", "home:open", "Open a file", open_file)
         end
-        y = y + 37 + first + 24
-        headline(p, x, y + 12.5, w, "My folder", "home:folder", dir, function() pages.go("folder") end)
-        if dirs + videos > 0 then
-            rows(p, "home:in", x, y + 37, w, TALL, list, item_of, 1, math.min(dirs, dir_rows * columns(w, TALL)))
-            rows(p, "home:in", x, y + 37 + dir_rows * tall, w, WIDE, list, item_of, dirs + 1, dirs + math.min(videos, video_rows * columns(w, WIDE)))
-        elseif not dir then
-            empty(p, x, y + 37, w, "Choose the folder with your videos and it is shown here.", "home:choose", "Choose a folder", choose_folder)
-        else
-            no_videos(p, x, y + 37, w, list, "home:choose")
+        for i, line in ipairs(lines) do away_line(p, "home:away" .. i, x, y + lines_y + (i - 1) * 26, w, line) end
+        for i, s in ipairs(sorted and parts or {}) do
+            local g, y = list[i], y + s.y
+            local id = "home:" .. g[1] .. ":"
+            headline(p, x, y + 12.5, w, g[2], id .. "all", s.dirs + s.videos > 0 and "Show all" or nil, function() pages.go("folder", "?" .. g[1]) end)
+            if s.dirs + s.videos == 0 then empty(p, x, y + 37, w, g[3]) end
+            rows(p, id .. "in", x, y + 37, w, TALL, s.list, sorted_item, 1, math.min(s.dirs, s.dir_rows * columns(w, TALL)))
+            rows(p, id .. "in", x, y + 37 + s.dir_rows * tall, w, WIDE, s.list, sorted_item, s.dirs + 1, s.dirs + math.min(s.videos, s.video_rows * columns(w, WIDE)))
+        end
+        for i, s in ipairs(sorted and {} or parts) do
+            local dir, y, id = list[i], y + s.y, n > 1 and "home:f" .. i .. ":" or "home:"
+            headline(p, x, y + 12.5, w, n > 1 and folders.name(dir) or "My folder", id .. "folder", dir, function() pages.go("folder", n > 1 and dir or nil) end)
+            if not dir then
+                empty(p, x, y + 37, w, "Choose the folder with your videos and it is shown here.", id .. "choose", "Choose a folder", choose_folder)
+            elseif s.dirs and s.dirs + s.videos > 0 then
+                rows(p, id .. "in", x, y + 37, w, TALL, s.list, item_of, 1, math.min(s.dirs, s.dir_rows * columns(w, TALL)))
+                rows(p, id .. "in", x, y + 37 + s.dir_rows * tall, w, WIDE, s.list, item_of, s.dirs + 1, s.dirs + math.min(s.videos, s.video_rows * columns(w, WIDE)))
+            elseif s.dirs then
+                no_videos(p, x, y + 37, w, s.list, id .. "choose", n > 1 and dir)
+            end
         end
     end)
 end
 
+-- Several chosen folders side by side.
+local function chosen_card(path)
+    local f = { name = folders.name(path), path = path, dir = true }
+    local item = entry(f)
+    local look_inside = item.lazy
+    item.click = function() pages.go("folder", path) end
+    item.more = function()
+        popups.open(panel, function(p)
+            local from = p.popup_x or 0
+            popups.list(p, from + 260, p.popup_y, nil, {
+                { label = "Choose another poster", fn = function() p.popup = nil; pages.choose_poster(f) end },
+                { label = "Remove from Home", fn = function() p.popup = nil; pages.remove_folder(path) end },
+            }, p.popup_from)
+        end)
+    end
+    item.lazy = function(item)
+        local now = there(path)
+        if now == true then return look_inside(item) end
+        item.gone, item.under = now == false, now == "wait" and "Looking in the folder…" or "Not connected"
+    end
+    return item
+end
+local function draw_chosen(p, x, w, list)
+    headline(p, x, 41.5, w, "My folders", nil, nil, nil, 22)
+    p:button("folder:add", x + w, 25, "Add a folder", add_folder, { right = true })
+    p:scroll("folder", x, 73, w, p.h - 73 - 14, rows_height(w, TALL, #list) + 20, function(y, from, to)
+        rows(p, "folder:top", x, y, w, TALL, list, function(e) return cached("chosen:" .. e.path, function() return chosen_card(e.path) end) end, 1, #list, from, to)
+    end)
+end
+
 function draw_page.folder(p, x, w)
-    local top = settings.get("folder")
+    local all = settings.get("folders")
+    local group = group_of(place)
+    if group and not is_sorted() then place, group = nil, nil end
+    if #all > 1 and not place then
+        local cards = {}
+        for i, f in ipairs(all) do cards[i] = { path = f } end
+        return draw_chosen(p, x, w, cards)
+    end
+    -- One alone is the page itself; of several each has the way back to them.
+    local top = #all < 2 and settings.get("folder") or nil
     local dir = place or top
     if not dir then
         headline(p, x, 41.5, w, "My folder", nil, nil, nil, 22)
@@ -384,28 +604,49 @@ function draw_page.folder(p, x, w)
         p:icon("back", x, 32, 20)
         tx = x + 42
     end
-    local bw = p:button("folder:choose", x + w, 25, "Change", choose_folder, { right = true })
-    p:text(tx, 41.5, place and place ~= top and files.name(dir) or "My folder", { size = 22, weight = 600, w = w * 0.45, auto = false })
-    local tw = p:size(p:shorten(place and place ~= top and files.name(dir) or "My folder", w * 0.45, 22, 600), 22, 600)
-    p:text(tx + tw + 16, 43, dir, { size = 14, color = GREY, w = math.max(0, x + w - bw - 16 - tx - tw - 16) })
-    local list = listing(dir)
-    if type(list) ~= "table" or #list == 0 then return no_videos(p, x, 80, w, list, "folder:other") end
+    local bw = top and not group and p:button("folder:choose", x + w, 25, "Change", choose_folder, { right = true }) or 0
+    local own_name = group and group[2] or files.name(dir)
+    p:text(tx, 41.5, place and place ~= top and own_name or "My folder", { size = 22, weight = 600, w = w * 0.45, auto = false })
+    local tw = p:size(p:shorten(place and place ~= top and own_name or "My folder", w * 0.45, 22, 600), 22, 600)
+    if not group then p:text(tx + tw + 16, 43, dir, { size = 14, color = GREY, w = math.max(0, x + w - bw - 16 - tx - tw - 16) }) end
+    local sorted = group and groups()
+    local list = sorted and sorted[group[1]] or listing(dir)
+    if sorted and #list == 0 then return empty(p, x, 80, w, sorted.left > 0 and "Sorting…" or group[3]) end
+    -- Back from a video, and the folder has gone meanwhile.
+    if back_to and back_to.folder and not list then
+        pages.go("home")
+        return draw_page.home(p, x, w)
+    end
+    if type(list) ~= "table" or #list == 0 then return no_videos(p, x, 80, w, list, "folder:other", not top and folders.at(all, dir) and dir) end
     local dirs, videos = kinds(list)
     local below = dirs > 0 and rows_height(w, TALL, dirs) + BETWEEN or 0
+    for i = dirs + 1, back_to and #list or 0 do
+        if is_back(list[i].path) then
+            local n = columns(w, WIDE)
+            local _, step = measures(w, n, WIDE)
+            mark("folder:in" .. i, "folder", below + math.floor((i - dirs - 1) / n) * step, step - BETWEEN, p.h - 73 - 14)
+            break
+        end
+    end
     p:scroll("folder", x, 73, w, p.h - 73 - 14, (videos > 0 and below + rows_height(w, WIDE, videos) or below - BETWEEN) + 20, function(y, from, to)
-        rows(p, "folder:in", x, y, w, TALL, list, item_of, 1, dirs, from, to)
-        rows(p, "folder:in", x, y + below, w, WIDE, list, item_of, dirs + 1, #list, from - below, to - below)
+        rows(p, "folder:in", x, y, w, TALL, list, group and sorted_item or item_of, 1, dirs, from, to)
+        rows(p, "folder:in", x, y + below, w, WIDE, list, group and sorted_item or item_of, dirs + 1, #list, from - below, to - below)
     end)
 end
 
--- One folder up, not above the chosen one.
+-- One folder up, not above a chosen one; from there to all of them, when there are several.
 function pages.up()
-    local top = settings.get("folder")
-    if not place or place == top then return false end
-    local up = files.parent(place):gsub("[\\/]+$", "")
+    if not place then return false end
+    if group_of(place) then pages.go("home"); return true end
+    local several, top = #settings.get("folders") > 1, settings.top(place)
+    local at = top and folders.key(place) == folders.key(top)
+    if at and not several then return false end
+    local up = files.parent(place)
+    if at or not top or not up then pages.go("folder"); return true end
+    up = up:gsub("[\\/]+$", "")
     if up:match("^%a:$") then up = up .. "\\" end
-    local at_top = top and #up <= #(top:gsub("[\\/]+$", ""))
-    pages.go("folder", not at_top and up or nil)
+    if folders.key(up) == folders.key(top) then up = several and top or nil end
+    pages.go("folder", up)
     return true
 end
 
@@ -439,6 +680,9 @@ function draw_page.history(p, x, w)
             buttons = { { "Clear all", function() history.clear(); pages.go("history") end }, { "Keep it" } } }
     end, { right = true })
     local step = 76
+    for i = 1, back_to and #list or 0 do
+        if is_back(list[i].path) then mark("history:" .. i, "history", (i - 1) * step, step, p.h - 73 - 10); break end
+    end
     p:scroll("history", x, 73, w, p.h - 73 - 10, #list * step, function(y, from, to)
         for i = math.max(1, math.floor(from / step)), math.min(#list, math.ceil(to / step) + 1) do
             local e, ry = list[i], y + (i - 1) * step
@@ -483,6 +727,7 @@ local function nav(p, wide)
             p.clip = nil
         end
         p:icon(icon, wide and 26 or 24, y + 11, 20, on and "ffffff" or "c9cad0")
+        if id == "folder" and #settings.get("folders") > 1 then label = "My folders" end
         if wide then p:text(58, y + 21, label, { color = on and "ffffff" or "c9cad0" }) end
     end
     for i, n in ipairs(NAV) do
@@ -496,22 +741,37 @@ local function draw(p)
     p:box(0, 0, p.w, p.h, { fill = "0a0a0b" })
     local side = nav(p, p.w >= 880)
     draw_page[pages.name](p, side + 32, p.w - side - 64)
+    -- Home: the card where it was opened, else the same video in another part of the page.
+    if back_to and pages.name == "home" then
+        local best
+        for _, h in ipairs(p.hits) do
+            if h.o.path and is_back(h.o.path) and (not best or h.id:sub(1, #back_to.from) == back_to.from and best:sub(1, #back_to.from) ~= back_to.from) then best = h.id end
+        end
+        if best then back_to = nil; p:to(best) end
+    end
     if p.popup then p.popup(p) end
     pictures.work(function() panel:redraw() end)
     posters.work(function() panel:redraw() end)
 end
 
 function pages.escape(p)
-    if p.popup then p.popup = nil; return p:redraw() end
+    if p.popup then
+        p.popup = nil
+        if p.popup_from then p.hot, p.popup_from = p.popup_from, nil end
+        return p:redraw()
+    end
     if pages.name == "poster" then return require("page_poster").back(pages) end
     if pages.name == "folder" and pages.up() then return end
     pages.back()
 end
 
 -- A right click on a card, or the menu key: more than opening it.
-function pages.more(hit)
+function pages.more(hit, x, y)
     if panel.popup or panel.asked then return end
-    if hit and hit.o.more then hit.o.more(panel) end
+    if not (hit and hit.o.more) then return end
+    hit.o.more(panel)
+    -- A list opens at the pointer, or in the middle of the card.
+    if panel.popup then panel.popup_x, panel.popup_y, panel.popup_from = x or hit.x + hit.w / 2, y or hit.y + hit.h / 2, hit.id end
 end
 function pages.choose_poster(f)
     if not posters.on() then return panel:note("Posters for folders are switched off in Settings.") end
@@ -519,10 +779,10 @@ function pages.choose_poster(f)
 end
 
 panel = ui.new { name = "page", z = 1200, pictures = { 0, 63 }, draw = draw, escape = pages.escape, start = "^home:",
-    acted = function() wanted = nil end,
+    acted = function() wanted, back_to = nil, nil end,
     right_click = function(p)
         local m = mp.get_property_native("mouse-pos") or {}
-        if m.x then pages.more(p:under(m.x / p.s, m.y / p.s)) end
+        if m.x then pages.more(p:under(m.x / p.s, m.y / p.s), m.x / p.s, m.y / p.s) end
     end,
     keys = { BS = function(p) if p.popup or pages.name == "folder" or pages.name == "poster" then pages.escape(p) end end } }
 pages.panel = panel
@@ -532,6 +792,7 @@ function pages.close()
     pictures.stop()
     posters.stop()
     inside.stop()
+    kinds_of.stop()
     seen, bad, wanted = {}, {}, nil
 end
 
