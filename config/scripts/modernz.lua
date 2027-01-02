@@ -3283,6 +3283,10 @@ local function render()
         if state.osc_visible then -- activate only when OSC is actually visible
             set_virt_mouse_area(cords.x1, cords.y1, cords.x2, cords.y2, "input")
         end
+        if state.keys_taken and not state.list_open then
+            state.keys_taken = false
+            if state.input_enabled then mp.enable_key_bindings("input") end
+        end
         if state.osc_visible ~= state.input_enabled then
             if state.osc_visible then
                 mp.enable_key_bindings("input")
@@ -3746,6 +3750,12 @@ end)
 -- See scripts/home/main.lua. A page hides the bar anyway, so with "home" it is a list or the menu.
 mp.observe_property("user-data/open", "native", function(_, who)
     state.list_open = who == "home"
+    request_tick()
+end)
+
+-- scripts/inputevent.lua has claimed the mouse buttons: the bar goes on top again, or its clicks would go to the video.
+mp.register_script_message("keys-taken", function()
+    state.keys_taken = true
     request_tick()
 end)
 
