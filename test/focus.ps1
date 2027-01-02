@@ -13,6 +13,7 @@ public static class W {
   [DllImport("kernel32")] static extern uint GetCurrentThreadId();
   [DllImport("user32")] static extern bool AttachThreadInput(uint a, uint b, bool on);
   static uint joined;
+  [DllImport("user32")] public static extern bool SetProcessDpiAwarenessContext(IntPtr how);
   // No window is in front on a desktop that nobody sees. Joined with mpv the focus goes from one to the other, with the
   // messages that Windows sends for it.
   public static bool Focus(IntPtr w, IntPtr mpv) {
@@ -28,6 +29,8 @@ public static class W {
   }
 }
 '@
+# Without this Windows multiplies the places of the mouse messages by the screen's scale on their way to mpv.
+[void][W]::SetProcessDpiAwarenessContext([IntPtr]-4)
 $form = [Windows.Forms.Form]@{ Text = 'another program'; Width = 300; Height = 200; StartPosition = 'Manual'; Left = 100; Top = 100; ShowInTaskbar = $false }
 $form.Show(); [Windows.Forms.Application]::DoEvents()
 'ready'
